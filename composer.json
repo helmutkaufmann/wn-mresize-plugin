@@ -1,0 +1,34 @@
+{
+  "name": "mercator/wn-queuedresize-plugin",
+  "description": "On-demand image and PDF resizing plugin for Winter CMS, providing a drop-in replacement for the resize filter with modern formats and a strict concurrency cap.",
+  "type": "winter-plugin",
+  "license": "MIT",
+  "keywords": [
+    "winter",
+    "wintercms",
+    "cms",
+    "image",
+    "resize",
+    "webp",
+    "pdf",
+    "intervention"
+  ],
+  "homepage": "https://github.com/helmutkaufmann/wn-queuedresize-plugin",
+  "authors": [
+    {
+      "name": "Helmut Kaufmann",
+      "email": "helmut@mercator.li",
+      "role": "Author"
+    }
+  ],
+  "support": {
+    "issues": "https://github.com/helmutkaufmann/wn-queuedresize-plugin/issues",
+    "source": "https://github.com/helmutkaufmann/wn-queuedresize-plugin"
+  },
+  "require": {
+    "php": ">=8.0",
+    "composer/installers": "~1.0",
+    "intervention/image": "^3.0",
+    "league/glide": "^3.1"
+  }
+}
