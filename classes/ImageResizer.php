@@ -226,25 +226,23 @@ class ImageResizer
     protected function acquireResizeSlot(int $slots, int $waitSeconds, int $pollMicros): array
     {
         $start = time();
-        $handles = [];
-
-        for ($i = 1; $i <= $slots; $i++) {
-            $handles[$i] = fopen(storage_path("app/qresize-slot-{$i}.lock"), "c");
-        }
 
         while (true) {
-            foreach ($handles as $fp) {
+            for ($i = 1; $i <= $slots; $i++) {
+                $fp = fopen(storage_path("app/qresize-slot-{$i}.lock"), 'c');
                 if ($fp && flock($fp, LOCK_EX | LOCK_NB)) {
-                    return [$fp, $handles];
+                    // Slot acquired — return only this handle.
+                    // No other handles are kept open.
+                    return [$fp, []];
+                }
+                // Did not acquire this slot — close its handle immediately
+                // rather than holding it open for the entire wait duration.
+                if (is_resource($fp)) {
+                    fclose($fp);
                 }
             }
 
             if (time() - $start >= $waitSeconds) {
-                foreach ($handles as $fp) {
-                    if (is_resource($fp)) {
-                        fclose($fp);
-                    }
-                }
                 return [null, null];
             }
 
@@ -256,7 +254,9 @@ class ImageResizer
     {
         if (is_resource($acquiredFp)) {
             flock($acquiredFp, LOCK_UN);
+            fclose($acquiredFp);
         }
+        // $allHandles is always [] now; kept for signature compatibility.
         if (is_array($allHandles)) {
             foreach ($allHandles as $fp) {
                 if (is_resource($fp)) {
@@ -389,10 +389,13 @@ class ImageResizer
             \Log::debug("qresize: Stats failed for $src on disk {$this->disk}: " . $e->getMessage());
         }
 
-        // Fallback for absolute paths outside of Storage management
-        if (file_exists($src)) {
-            // Log::info("... exists");
-            return ["mtime" => filemtime($src), "size" => filesize($src)];
+        // Fallback for absolute paths outside of Storage management.
+        // Restricted to paths inside the application root to prevent filesystem probing.
+        $real = realpath((string) $src);
+        $appRoot = realpath(base_path());
+        if ($real !== false && $appRoot !== false
+            && str_starts_with($real, $appRoot . DIRECTORY_SEPARATOR)) {
+            return ['mtime' => filemtime($real), 'size' => filesize($real)];
         }
 
         Log::info("mresize $src does not exist");
@@ -427,7 +430,11 @@ class ImageResizer
     public function nestedPath(string $base, string $hash, string $ext): string
     {
         [$a, $b, $c] = $this->hashDirs($hash);
-        return trim($base, "/") . "/{$a}/{$b}/{$c}/{$hash}.{$ext}";
+        // Use the sanitised hex-only form for the filename (defence-in-depth;
+        // hash() always returns a SHA1 hex string so this is a no-op in practice,
+        // but prevents any path component from leaking into the filename).
+        $safe = strtolower(preg_replace('/[^a-f0-9]/i', '', $hash)) ?: ($a . $b . $c);
+        return trim($base, '/') . "/{$a}/{$b}/{$c}/{$safe}.{$ext}";
     }
 
     public function cachedPathFromHash(string $hash, string $ext = "jpg"): string
@@ -469,56 +476,30 @@ class ImageResizer
         return Storage::disk($this->disk)->exists($rel);
     }
 
- protected function client_supports_avif(): bool
-{
-    static $supportsAvif = null;
-    if ($supportsAvif !== null) return $supportsAvif;
+    protected function client_supports_avif(): bool
+    {
+        static $result = null;
+        if ($result !== null) return $result;
 
-    if (app()->runningInConsole()) return $supportsAvif = true;
+        if (app()->runningInConsole()) return $result = true;
 
-    $accept = $_SERVER['HTTP_ACCEPT'] ?? '';
-    $ua = $_SERVER['HTTP_USER_AGENT'] ?? '';
-
-    // 1. Standard Header Check
-    if (str_contains($accept, 'image/avif')) return $supportsAvif = true;
-
-    // 2. Chromium 85+ / Firefox 93+
-    if (preg_match('/Chrome\/(\d+)/', $ua, $m) && (int)$m[1] >= 85) return $supportsAvif = true;
-    if (preg_match('/Firefox\/(\d+)/', $ua, $m) && (int)$m[1] >= 93) return $supportsAvif = true;
-
-    // 3. Safari - Force true for any genuine Safari
-    if (str_contains($ua, 'Safari') && !str_contains($ua, 'Chrome') && !str_contains($ua, 'Chromium')) {
-        return $supportsAvif = true;
+        // The Accept header is the authoritative and precise signal for format support.
+        // UA sniffing is unreliable: e.g. Safari ≤ 16.3 does NOT support AVIF and does
+        // not include image/avif in its Accept header. Using $_SERVER directly also
+        // bypasses trusted-proxy middleware and breaks testability.
+        return $result = str_contains(request()->header('Accept', ''), 'image/avif');
     }
 
-    return $supportsAvif = false;
-}
+    protected function client_supports_webp(): bool
+    {
+        static $result = null;
+        if ($result !== null) return $result;
 
-protected function client_supports_webp(): bool
-{
-    static $supportsWebp = null;
-    if ($supportsWebp !== null) return $supportsWebp;
+        if ($this->client_supports_avif()) return $result = true;
+        if (app()->runningInConsole()) return $result = true;
 
-    // If AVIF is supported, WebP definitely is
-    if ($this->client_supports_avif()) return $supportsWebp = true;
-
-    if (app()->runningInConsole()) return $supportsWebp = true;
-
-    $accept = $_SERVER['HTTP_ACCEPT'] ?? '';
-    $ua = $_SERVER['HTTP_USER_AGENT'] ?? '';
-
-    // 1. Standard Header Check
-    if (str_contains($accept, 'image/webp')) return $supportsWebp = true;
-
-    // 2. Android - Almost all versions support WebP
-    if (str_contains($ua, 'Android')) return $supportsWebp = true;
-
-    // 3. Legacy check for specific older Chromium/Firefox if AVIF failed
-    if (preg_match('/Chrome\/(\d+)/', $ua, $m) && (int)$m[1] >= 32) return $supportsWebp = true;
-    if (preg_match('/Firefox\/(\d+)/', $ua, $m) && (int)$m[1] >= 65) return $supportsWebp = true;
-
-    return $supportsWebp = false;
-}
+        return $result = str_contains(request()->header('Accept', ''), 'image/webp');
+    }
 
     /**
      * Public wrappers for capability checks.
@@ -566,7 +547,13 @@ protected function client_supports_webp(): bool
      */
     protected function readSource(string $src)
     {
-        if (str_starts_with($src, "http://") || str_starts_with($src, "https://")) {
+        if (str_starts_with($src, 'http://') || str_starts_with($src, 'https://')) {
+            if (!config('mercator.mresize::config.allow_remote_src', false)) {
+                throw new \RuntimeException(
+                    "mresize: remote image sources are disabled. " .
+                    "Set IMAGE_RESIZE_ALLOW_REMOTE=true in .env to enable."
+                );
+            }
             return $src;
         }
 
@@ -591,8 +578,12 @@ protected function client_supports_webp(): bool
         } catch (\Exception $e) {
         }
 
-        if (file_exists($src)) {
-            return $src;
+        // Last-resort fallback: restrict to paths inside the application root.
+        $real = realpath((string) $src);
+        $appRoot = realpath(base_path());
+        if ($real !== false && $appRoot !== false
+            && str_starts_with($real, $appRoot . DIRECTORY_SEPARATOR)) {
+            return $real;
         }
 
         throw new \RuntimeException("Source not found: $src on disk {$this->disk}");
@@ -815,13 +806,19 @@ protected function client_supports_webp(): bool
             // makeImage returns the cache path of the generated image.
             $glideCacheRel = $server->makeImage($src, $params);
 
-            // Copy into our stable, hash-based location expected by /mresize/{hash}.
-            // This keeps the public URL stable and keeps the pruning/warmup tools working.
-            $content = $storage->get($glideCacheRel);
-            $storage->put($relPath, $content);
-
-            // Best-effort cleanup of Glide tmp cache entry and empty directories.
-            try { $storage->delete($glideCacheRel); } catch (\Throwable $e) {}
+            // Move into our stable, hash-based location expected by /mresize/{hash}.
+            // For local disks this is a rename() — zero memory copy, O(1).
+            // For cloud disks Flysystem does a server-side copy+delete, so no large
+            // blob is loaded into PHP memory.
+            try {
+                $storage->move($glideCacheRel, $relPath);
+            } catch (\Throwable $e) {
+                // Fallback: read+write+delete if move fails (e.g. cross-driver quirks).
+                $content = $storage->get($glideCacheRel);
+                $storage->put($relPath, $content);
+                try { $storage->delete($glideCacheRel); } catch (\Throwable $e2) {}
+            }
+            // Prune empty Glide tmp directories left behind after the move.
             $this->pruneEmptyGlideTmpDirs($glideCacheRel);
 
         } else {

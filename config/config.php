@@ -95,4 +95,19 @@ return [
     */
     'disable_avif' => (bool) env('IMAGE_RESIZE_DISABLE_AVIF', true),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Allow remote image sources
+    |--------------------------------------------------------------------------
+    |
+    | When false (default), passing an http:// or https:// URL as the image
+    | source is rejected. This prevents Server-Side Request Forgery (SSRF)
+    | attacks where a misconfigured template or API endpoint could be tricked
+    | into fetching arbitrary remote URLs.
+    |
+    | Set to true only if you intentionally resize images from external URLs.
+    |
+    */
+    'allow_remote_src' => (bool) env('IMAGE_RESIZE_ALLOW_REMOTE', false),
+
 ];
