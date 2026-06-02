@@ -27,7 +27,7 @@ Route::get('/mresize/{hash}', function (string $hash) {
     }
 
     if (!$meta) {
-        \Log::warning('mresize: No meta file found for hash.', ['hash' => $hash, 'disks' => $disks]);
+        \Log::warning('mresize: No meta file found for hash.', ['hash' => $hash]);
         return response('Not Found', 404);
     }
 
@@ -77,9 +77,15 @@ Route::get('/mresize/{hash}', function (string $hash) {
      * 4) Image does not exist. Render it synchronously, but cap concurrent
      *    resize operations (protects CPU/RAM).
      */
-    $didRun = $r->withResizeSlot(function () use ($r, $intendedDisk, $relImg, $meta) {
+    $src = $meta['src'] ?? '';
+    if ($src === '' || !Storage::disk($intendedDisk)->exists($src)) {
+        \Log::warning('mresize: Source image not found.', ['hash' => $hash, 'src' => $src, 'disk' => $intendedDisk]);
+        return response('Not Found', 404);
+    }
+
+    $didRun = $r->withResizeSlot(function () use ($r, $intendedDisk, $relImg, $meta, $src) {
         if (!Storage::disk($intendedDisk)->exists($relImg)) {
-            $r->resizeNow($meta['src'] ?? '', $meta['w'] ?? null, $meta['h'] ?? null, $meta['opts'] ?? []);
+            $r->resizeNow($src, $meta['w'] ?? null, $meta['h'] ?? null, $meta['opts'] ?? []);
         }
     });
 
