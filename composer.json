@@ -27,7 +27,7 @@
     },
     "require": {
         "php": ">=8.0",
-        "composer/installers": "~1.0",
+	"composer/installers": "^1.12 || ^2.4",
         "intervention/image": "^3.0",
         "league/glide": "^3.1"
     }
