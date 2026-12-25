@@ -823,7 +823,7 @@ class ImageResizer
 
         } else {
             // Intervention fallback
-            $img = $this->manager->read($input);
+            $img = $this->manager->decode($input);
 
             // Arbitrary rotation in degrees.
             // Note: This is *not* a Glide feature; Glide's built-in rotation is
@@ -847,17 +847,17 @@ class ImageResizer
             try {
                 switch ($format) {
                     case "avif":
-                        $img->toAvif($q)->save($tempFile);
+                        $img->encodeUsingFormat(\Intervention\Image\Format::AVIF, quality: (int) $q)->save($tempFile);
                         break;
                     case "webp":
-                        $img->toWebp($q)->save($tempFile);
+                        $img->encodeUsingFormat(\Intervention\Image\Format::WEBP, quality: (int) $q)->save($tempFile);
                         break;
                     case "png":
-                        $img->toPng()->save($tempFile);
+                        $img->encodeUsingFormat(\Intervention\Image\Format::PNG)->save($tempFile);
                         break;
                     case "jpg":
                     default:
-                        $img->toJpeg($q)->save($tempFile);
+                        $img->encodeUsingFormat(\Intervention\Image\Format::JPEG, quality: (int) $q)->save($tempFile);
                         break;
                 }
                 // Move file to target disk
