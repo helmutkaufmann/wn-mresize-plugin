@@ -31,6 +31,10 @@ Route::get('/mresize/{hash}', function (string $hash) {
         return response('Not Found', 404);
     }
 
+    if (in_array((string) ($meta['opts']['disk'] ?? $meta['disk'] ?? ''), (array) config('mercator.mresize::config.private_disks', ['portfolio']), true)) {
+        return response('Not Found', 404);
+    }
+
     // Upgrade legacy / incomplete meta in-place (disk should live in opts, and opts should include default quality)
     $origMeta = $meta;
     $meta['opts'] = is_array($meta['opts'] ?? null) ? $meta['opts'] : [];
